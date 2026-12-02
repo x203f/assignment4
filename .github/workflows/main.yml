@@ -1,0 +1,178 @@
+name: Exercise-04-tests-workflow
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  Exercise-04-tests-workflow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Refresh Ubuntu package indexes
+        run: sudo apt-get update
+
+
+      - name: Cache and Install Valgrind
+        uses: awalsh128/cache-apt-pkgs-action@latest
+        with:
+          packages: valgrind
+          version: 1.0
+
+      - name: Prerequisite Setup
+        run: |
+          git clone https://$GH_PAT@github.com/Cyber-Education-Center/ExerciseTests-Utils.git utils
+          cd utils
+          g++ printMessage.cpp -o printMessage
+          chmod +x printMessage
+          mv printMessage ..
+          mv CodesToMessages.csv ..
+          cd ..
+          rm -rf utils
+
+          git clone https://$GH_PAT@github.com/Cyber-Education-Center/ExerciseTests-Ex04.git ex4
+          mv ex4/* .
+          rm -rf ex4 .git .github
+
+          git clone https://$GH_PAT@github.com/Cyber-Education-Center/ExerciseTests-ValgrindVarifier.git/ valgrindvarifierDIR
+          cd valgrindvarifierDIR
+          g++ ValgrindVarifier.cpp -o valgrindverifier
+          chmod +x valgrindverifier
+          mv valgrindverifier ..
+          cd ..
+          rm -rf valgrindvarifierDIR
+
+          cat <<EOF > results.json
+          {
+            "grades": {
+              "part1a": 0,
+              "part1b": 0,
+              "part2": 0,
+              "part3": 0,
+              "part4": 0
+            }
+          }
+          EOF
+        env:
+          GH_PAT: ${{ secrets.GIT_TOKEN }}
+
+      - name: Verify Submission Files
+        run: |
+          git clone https://$GH_PAT@github.com/Cyber-Education-Center/ExerciseTests-VerifySubmittedFiles.git verifysubmittedfiles
+          cd verifysubmittedfiles
+          go build .
+          chmod +x filesverifier
+          mv filesverifier ..
+          cd .. && rm -rf verifysubmittedfiles
+          ./filesverifier PreSubmissionChecker.txt 5
+          ./filesverifier PreSubmissionChecker.txt 2
+          ./filesverifier PreSubmissionChecker.txt 4
+        env:
+          GH_PAT: ${{ secrets.GIT_TOKEN }}
+
+      - name: Compile and Test Part 1a
+        run: |
+          ./filesverifier Part1AChecker.txt 1
+          mkdir -p temp123
+          mv Ex4Part1ATest.cpp temp123/
+          cd temp123
+          g++ PlainText.cpp ShiftText.cpp CaesarText.cpp Ex4Part1ATest.cpp -o exec1a
+          mv exec1a ..
+          cd ..
+          chmod +x exec1a
+          if ./exec1a; then score=28.75; else score=0; fi
+          jq ".grades.part1a = $score" results.json > tmp.json && mv tmp.json results.json
+
+      - name: Memory Check Part 1a
+        run: |
+          valgrind --leak-check=yes --log-file=valgrind-out1a.txt ./exec1a
+          ./valgrindverifier valgrind-out1a.txt
+
+      - name: Compile and Test Part 1b
+        run: |
+          ./filesverifier Part1BChecker.txt 1
+          mkdir -p temp123
+          mv Ex4Part1BTest.cpp temp123/
+          cd temp123
+          g++ PlainText.cpp SubstitutionText.cpp Ex4Part1BTest.cpp -o exec1b
+          mv exec1b ..
+          cd ..
+          chmod +x exec1b
+          curl -o dictionary.csv https://gist.githubusercontent.com/cybereducenter/bde211ba3ff039cef8f8e51ce8d91648/raw/dictionary.csv
+          if ./exec1b; then score=21.25; else score=0; fi
+          jq ".grades.part1b = $score" results.json > tmp.json && mv tmp.json results.json
+
+      - name: Memory Check Part 1b
+        run: |
+          valgrind --leak-check=yes --log-file=valgrind-out1b.txt ./exec1b
+          ./valgrindverifier valgrind-out1b.txt
+
+      - name: Compile and Test Part 2
+        run: |
+          ./filesverifier Part2Checker.txt 1
+          mkdir -p temp123
+          mv Ex4Part2Test.cpp temp123/
+          cd temp123
+          g++ PlainText.cpp ShiftText.cpp CaesarText.cpp SubstitutionText.cpp Ex4Part2Test.cpp -o exec2
+          mv exec2 ..
+          cd ..
+          chmod +x exec2
+          curl -o dictionary.csv https://gist.githubusercontent.com/cybereducenter/bde211ba3ff039cef8f8e51ce8d91648/raw/dictionary.csv
+          if ./exec2; then score=30; else score=0; fi
+          jq ".grades.part2 = $score" results.json > tmp.json && mv tmp.json results.json
+
+      - name: Memory Check Part 2
+        run: |
+          valgrind --leak-check=yes --log-file=valgrind-out2.txt ./exec2
+          ./valgrindverifier valgrind-out2.txt
+
+      - name: Compile and Test Part 3
+        run: |
+          ./filesverifier Part3Checker.txt 1
+          mkdir -p temp123
+          mv Ex4Part3Test.cpp temp123/
+          cd temp123
+          g++ FileHelper.cpp Ex4Part3Test.cpp -o exec3
+          mv exec3 ..
+          cd ..
+          chmod +x exec3
+          curl -o expected.txt https://gist.githubusercontent.com/cybereducenter/bde211ba3ff039cef8f8e51ce8d91648/raw/ex04_expected.txt
+          if ./exec3; then score=15; else score=0; fi
+          jq ".grades.part3 = $score" results.json > tmp.json && mv tmp.json results.json
+
+      - name: Memory Check Part 3
+        run: |
+          valgrind --leak-check=yes --log-file=valgrind-out3.txt ./exec3
+          ./valgrindverifier valgrind-out3.txt
+
+      - name: Compile and Test Part 4
+        run: |
+          ./filesverifier Part4Checker.txt 1
+          mkdir -p temp123
+          mv Ex4Part4Test.cpp temp123/
+          cd temp123
+          g++ PlainText.cpp ShiftText.cpp CaesarText.cpp SubstitutionText.cpp Ex4Part4Test.cpp -o exec4
+          mv exec4 ..
+          cd ..
+          chmod +x exec4
+          if ./exec4 4; then score=5; else score=0; fi
+          jq ".grades.part4 = $score" results.json > tmp.json && mv tmp.json results.json
+
+      - name: Memory Check Part 4
+        run: |
+          valgrind --leak-check=yes --log-file=valgrind-out4.txt ./exec4 4
+          ./valgrindverifier valgrind-out4.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "All tests completed."
+          total=$(jq '[.grades.part1a, .grades.part1b, .grades.part2, .grades.part3, .grades.part4] | add' results.json)
+          avg=$(jq -n "($total / 100 * 100) | round")
+          echo "Final score: $avg% ($total out of 100)"
+          echo -n "Final results.json:"; cat results.json | tr -d '\n'
